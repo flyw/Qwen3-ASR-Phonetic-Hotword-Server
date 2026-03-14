@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Qwen3-ASR 工业级 AEC 流式测试</title>
+    <style>
+        :root {
+            --primary: #3b82f6;
+            --primary-hover: #2563eb;
+            --bg: #f8fafc;
+            --card-bg: #ffffff;
+            --text: #1e293b;
+            --border: #e2e8f0;
+            --success: #10b981;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            background-color: var(--bg);
+            color: var(--text);
+            margin: 0;
+            padding: 40px 20px;
+            display: flex;
+            justify-content: center;
+        }
+
+        .container {
+            width: 100%;
+            max-width: 900px;
+            background: var(--card-bg);
+            padding: 30px;
+            border-radius: 12px;
+            box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1);
+        }
+
+        h1 { font-size: 1.5rem; margin-top: 0; margin-bottom: 25px; color: var(--text); text-align: center; }
+
+        .form-group { margin-bottom: 20px; }
+        label { display: block; margin-bottom: 8px; font-weight: 600; font-size: 0.95rem; }
+        
+        input[type="text"], input[type="file"] {
+            width: 100%;
+            padding: 12px;
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            box-sizing: border-box;
+            font-size: 1rem;
+        }
+        
+        .tip { font-size: 0.8rem; color: #64748b; margin-top: 6px; }
+
+        .btn-group { display: flex; gap: 10px; margin-top: 10px; }
+        button {
+            flex: 1;
+            padding: 14px;
+            background-color: var(--primary);
+            color: white;
+            border: none;
+            border-radius: 6px;
+            font-size: 1.05rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: background 0.2s;
+        }
+
+        button:hover { background-color: var(--primary-hover); }
+        button:disabled { background-color: #94a3b8; cursor: not-allowed; }
+        #stopBtn { background-color: #ef4444; display: none; }
+        #stopBtn:hover { background-color: #dc2626; }
+
+        .streaming-container {
+            margin-top: 30px;
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 20px;
+        }
+
+        .panel {
+            background: #f1f5f9;
+            padding: 15px;
+            border-radius: 8px;
+            border-left: 4px solid var(--primary);
+            min-height: 200px;
+            max-height: 400px;
+            overflow-y: auto;
+        }
+
+        .panel-title { font-weight: 700; margin-bottom: 10px; font-size: 0.9rem; color: #475569; display: flex; justify-content: space-between; }
+        .text-display { font-size: 1.1rem; line-height: 1.6; white-space: pre-wrap; word-break: break-all; }
+        
+        .log-item { font-size: 0.8rem; font-family: monospace; border-bottom: 1px solid #e2e8f0; padding: 4px 0; color: #64748b; }
+        .log-item.out { color: #2563eb; font-weight: 600; }
+
+        #loading { display: none; margin-top: 15px; font-size: 0.95rem; color: var(--primary); font-weight: 600; text-align: center; }
+        
+        .status-bar {
+            margin-top: 15px;
+            padding: 10px;
+            background: #f8fafc;
+            border-radius: 6px;
+            font-size: 0.85rem;
+            color: #64748b;
+            display: flex;
+            justify-content: space-between;
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>🎙️ Qwen3-ASR 流式识别与纠错</h1>
+    
+    <div class="form-group">
+        <label for="hotwords">🔥 热词配置 (逗号分隔)</label>
+        <input type="text" id="hotwords" value="科技园i站, 华为, 人工智能" placeholder="例如：科技园i站, 华为">
+    </div>
+
+    <div class="form-group">
+        <label for="audioFile">🎵 上传测试音频 (.wav, .mp3 等) - 将模拟 64ms/包流式发送</label>
+        <input type="file" id="audioFile" accept="audio/*">
+    </div>
+
+    <div class="btn-group">
+        <button id="runBtn" onclick="startStreaming()">🚀 开始流式识别</button>
+        <button id="stopBtn" onclick="stopStreaming()">⏹️ 停止并查看最终结果</button>
+    </div>
+    
+    <div id="loading">✨ 正在连接 WebSocket 并初始化 ASR 状态...</div>
+
+    <div class="status-bar" id="statusBar" style="display: none;">
+        <span id="connStatus">状态: 准备中</span>
+        <span id="timerStatus">已发送: 0.00s</span>
+    </div>
+
+    <div class="streaming-container">
+        <div class="panel">
+            <div class="panel-title">实时识别结果 (Incremental)</div>
+            <div class="text-display" id="streamingText">等待开始...</div>
+        </div>
+        
+        <div class="panel">
+            <div class="panel-title">流式传输日志 (接收 vs 输出)</div>
+            <div id="logList"></div>
+        </div>
+    </div>
+</div>
+
+<script>
+    let ws = null;
+    let audioCtx = null;
+    let isStreaming = false;
+    let startTime = 0;
+
+    function addLog(msg, type = 'info') {
+        const logList = document.getElementById('logList');
+        const item = document.createElement('div');
+        item.className = `log-item ${type === 'out' ? 'out' : ''}`;
+        item.innerText = `[${((performance.now() - startTime)/1000).toFixed(3)}s] ${msg}`;
+        logList.prepend(item);
+        if (logList.childNodes.length > 50) logList.removeChild(logList.lastChild);
+    }
+
+    async function startStreaming() {
+        const fileInput = document.getElementById('audioFile');
+        const hotwords = document.getElementById('hotwords').value;
+        
+        if (!fileInput.files || fileInput.files.length === 0) {
+            alert("请先选择一个音频文件");
+            return;
+        }
+
+        const file = fileInput.files[0];
+        document.getElementById('runBtn').disabled = true;
+        document.getElementById('stopBtn').style.display = "block";
+        document.getElementById('loading').style.display = "block";
+        document.getElementById('statusBar').style.display = "flex";
+        document.getElementById('streamingText').innerText = "";
+        document.getElementById('logList').innerHTML = "";
+        
+        // 1. 初始化 WebSocket
+        const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+        const wsUrl = `${protocol}//${window.location.host}/api/stream`;
+        ws = new WebSocket(wsUrl);
+        
+        ws.onopen = async () => {
+            document.getElementById('connStatus').innerText = "状态: 已连接";
+            document.getElementById('loading').style.display = "none";
+            startTime = performance.now();
+            addLog("WebSocket 已连接，正在读取音频...");
+            
+            // 发送热词配置
+            ws.send(JSON.stringify({ hotwords: hotwords }));
+            
+            // 2. 加载并解码音频
+            try {
+                audioCtx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 16000 });
+                const arrayBuffer = await file.arrayBuffer();
+                const audioBuffer = await audioCtx.decodeAudioData(arrayBuffer);
+                
+                // 获取单声道数据
+                const pcmData = audioBuffer.getChannelData(0); 
+                addLog(`音频加载完成: 时长 ${audioBuffer.duration.toFixed(2)}s, 采样率 ${audioBuffer.sampleRate}Hz`);
+                
+                // 3. 开始分片发送 (64ms = 1024 samples @ 16kHz)
+                isStreaming = true;
+                const chunkSize = 1024; 
+                let offset = 0;
+                
+                const sendNextChunk = () => {
+                    if (!isStreaming) return;
+                    
+                    if (offset >= pcmData.length) {
+                        addLog("音频发送完毕，正在获取最终识别结果...");
+                        ws.send(JSON.stringify({ type: "end" }));
+                        return;
+                    }
+                    
+                    const end = Math.min(offset + chunkSize, pcmData.length);
+                    const slice = pcmData.slice(offset, end);
+                    
+                    // 将 Float32 转为 Int16
+                    const pcm16 = new Int16Array(slice.length);
+                    for (let i = 0; i < slice.length; i++) {
+                        const s = Math.max(-1, Math.min(1, slice[i]));
+                        pcm16[i] = s < 0 ? s * 0x8000 : s * 0x7FFF;
+                    }
+                    
+                    ws.send(pcm16.buffer);
+                    offset += chunkSize;
+                    
+                    const sentSec = (offset / 16000).toFixed(2);
+                    document.getElementById('timerStatus').innerText = `已发送: ${sentSec}s`;
+                    
+                    // 模拟实时：每 64ms 发送一包
+                    setTimeout(sendNextChunk, 64);
+                };
+                
+                sendNextChunk();
+                
+            } catch (err) {
+                addLog("音频处理失败: " + err.message);
+                stopStreaming();
+            }
+        };
+        
+        ws.onmessage = (event) => {
+            const data = JSON.parse(event.data);
+            if (data.type === "intermediate") {
+                document.getElementById('streamingText').innerText = data.text;
+                addLog(`OUTPUT: ${data.text}`, 'out');
+            } else if (data.type === "final") {
+                // 展示最终结算结果
+                document.getElementById('streamingText').innerHTML = 
+                    `<div style="color: #059669; font-weight: bold;">[最终输出] ${data.text}</div>` + 
+                    `<div style="color: #2563eb; font-weight: bold; margin-top: 10px;">[AEC 纠错] ${data.corrected_text}</div>`;
+                addLog(`FINAL: ${data.corrected_text}`, 'out');
+                
+                // 停止之后不要立刻关闭，让用户看一眼
+                isStreaming = false;
+                setTimeout(() => stopStreaming(), 100);
+            } else if (data.error) {
+                addLog("ERROR: " + data.error);
+            }
+        };
+        
+        ws.onclose = () => {
+            document.getElementById('connStatus').innerText = "状态: 已断开";
+            document.getElementById('runBtn').disabled = false;
+            document.getElementById('stopBtn').style.display = "none";
+            isStreaming = false;
+        };
+        
+        ws.onerror = (err) => {
+            addLog("WebSocket 错误");
+            console.error(err);
+        };
+    }
+
+    function stopStreaming() {
+        if (ws) ws.close();
+        isStreaming = false;
+        if (audioCtx) audioCtx.close();
+    }
+</script>
+
+</body>
+</html>

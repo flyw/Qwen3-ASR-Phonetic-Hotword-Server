@@ -1,0 +1,163 @@
+# Qwen3-ASR-Phonetic-Hotword-Server
+
+A professional, real-time streaming ASR solution powered by **Qwen3-ASR-1.7B**. This project enhances standard speech recognition with **Zero-Shot Phonetic Hotword Correction**, ensuring critical technical terms, names, and custom entities are recognized with industrial-grade precision.
+
+---
+
+## 🧐 Why This Project?
+
+### The Power of Qwen3-ASR
+**Qwen3-ASR-1.7B** is a next-generation LLM-based speech model that excels in:
+- **Speech-to-Text & Instruction**: High-accuracy transcription combined with the ability to follow complex voice commands.
+- **Native Streaming**: Designed for low-latency interactions via its specialized streaming inference state.
+- **Compact Efficiency**: At only 1.7B parameters, it offers a perfect balance between high-end performance and edge-device deployability.
+
+### The "Last Mile" Challenges
+Despite its power, deploying vanilla Qwen3-ASR in production environments often faces major hurdles:
+1. **Phonetic Ambiguity (Homophone Errors)**: Like all ASR models, it can confuse words with similar pronunciations (e.g., confusing "科技园" with "科基圆"). This is critical for brand names and professional terminology.
+2. **Context Biasing Limits**: While the model supports context-based biasing, it may still fail on "Out-of-Vocabulary" (OOV) terms or rare entities that weren't dominant in its training set.
+3. **Resource Management**: The default configuration (e.g., 64k sequence length) can lead to Out-of-Memory (OOM) errors on consumer-grade GPUs.
+
+### Our Solution
+This project bridges these gaps by providing:
+- **Phonetic AEC Layer**: A post-processing "safety net" that uses Pinyin similarity to force-correct homophone errors based on your custom hotword list.
+- **Production-Ready Server**: A pre-configured FastAPI server that handles WebSocket handshakes, audio chunking, and VRAM optimization (limiting sequence length to ensure stability on 8GB/12GB GPUs).
+- **End-of-Stream Finalization**: Correctly handles the "Look-ahead" buffer to ensure the last words of a sentence are never lost during streaming.
+
+---
+
+## 🌟 Key Features
+
+- **Real-time Streaming**: Built on FastAPI and WebSocket, supporting high-frequency 64ms audio chunk processing.
+- **Zero-Shot Hotword Bias**: Dynamically inject hotwords into the model context to steer recognition toward relevant terms.
+- **Phonetic AEC (Automatic Error Correction)**: A specialized post-processing module that uses pinyin-based fuzzy matching to correct phonetically similar misidentifications in real-time.
+- **vLLM Accelerated**: Leverages vLLM for high-throughput, low-latency inference with optimized memory footprints.
+- **Interactive Web Interface**: Includes a built-in streaming tester that simulates real-world 16kHz PCM data packets and visualizes the correction process.
+
+## 🛠 Project Structure
+
+```text
+Qwen3-ASR-Phonetic-Hotword/
+├── server.py              # Main WebSocket ASR server (FastAPI)
+├── phonetic_aec.py        # Phonetic Hotword Correction core logic
+├── qwen_aec_tester.html   # Real-time streaming web dashboard
+└── Qwen3-ASR-1.7B/        # Model weights and configuration
+```
+
+## 🚀 Quick Start Guide
+
+### 1. Environment Setup
+
+Ensure you have a GPU environment with CUDA 12.1+ support. Create a virtual environment and install dependencies:
+
+```bash
+pip install torch vllm fastapi uvicorn pydantic numpy pypinyin modelscope huggingface_hub
+# Install the core Qwen-ASR library
+pip install qwen-asr
+```
+
+### 2. Download Model Weights
+
+You can download the **Qwen3-ASR-1.7B** weights from either **ModelScope** (Recommended for users in China) or **Hugging Face**.
+
+#### Option A: ModelScope (Fastest in China)
+```bash
+modelscope download --model Qwen/Qwen3-ASR-1.7B --local_dir ./Qwen3-ASR-1.7B
+```
+
+#### Option B: Hugging Face
+```bash
+huggingface-cli download Qwen/Qwen3-ASR-1.7B --local-dir ./Qwen3-ASR-1.7B
+```
+
+*Ensure the model directory is named `Qwen3-ASR-1.7B` and located in the project root.*
+
+### 3. Launch the Server
+
+Run the server using the vLLM backend (optimized for streaming):
+
+```bash
+python server.py --backend vllm --port 8000
+```
+
+*The server will initialize the model with optimized VRAM usage (`gpu_memory_utilization=0.6`) and sequence length limits.*
+
+### 4. Interactive Testing
+
+1. Open your browser and navigate to `http://localhost:8000`.
+2. Configure your custom hotwords (e.g., `华为, OpenAI, 科技园i站`).
+3. Upload an audio file. The browser will resample it to 16kHz and stream 64ms chunks to the server via WebSocket.
+4. Watch the **Real-time Result** and **Phonetic Correction** logs update live.
+
+## 📱 Client Development Guide
+
+To build your own client (Mobile, Desktop, or Web), follow these specifications to interact with the **Qwen3-ASR-Phonetic-Hotword-Server**.
+
+### 1. Connection Protocol
+- **Protocol**: WebSocket (WS/WSS)
+- **Endpoint**: `/api/stream`
+
+### 2. Audio Specifications
+The server expects raw PCM audio data with the following configuration:
+- **Sample Rate**: 16,000 Hz (16kHz)
+- **Bit Depth**: 16-bit (Signed Integer, Little Endian)
+- **Channels**: Mono (1 channel)
+- **Recommended Chunk Size**: 1024 samples (~64ms) per packet.
+
+### 3. Communication Flow
+
+#### Step 1: Initialization (JSON Text)
+Send a JSON message to configure the hotwords for the session:
+```json
+{
+  "hotwords": "Huawei, OpenAI, Qwen3"
+}
+```
+
+#### Step 2: Streaming Audio (Binary)
+Stream raw PCM bytes continuously. Each 1024-sample chunk should be sent as a binary WebSocket frame.
+
+#### Step 3: Receiving Intermediate Results (JSON Text)
+The server sends real-time recognized text as it processes the audio:
+```json
+{
+  "type": "intermediate",
+  "text": "Hello, this is a test using Qwen3",
+  "chunk_id": 42,
+  "recv_time": 2.56
+}
+```
+
+#### Step 4: Finalization (JSON Text)
+When the audio stream ends, send an explicit end signal to force-flush the model's look-ahead buffer:
+```json
+{
+  "type": "end"
+}
+```
+
+#### Step 5: Receiving Final Result (JSON Text)
+The server will respond with the finalized, AEC-corrected text:
+```json
+{
+  "type": "final",
+  "text": "Hello, this is a test using Qwen3",
+  "corrected_text": "Hello, this is a test using Qwen3-ASR"
+}
+```
+
+## 💡 How Phonetic AEC Works
+
+Traditional ASR models often struggle with "Out-of-Vocabulary" (OOV) terms or phonetically similar words. 
+
+This project solves this by:
+1. **Pinyin Conversion**: Converting both the ASR output and the target hotword list into Pinyin sequences.
+2. **Fuzzy Matching**: Calculating the phonetic similarity between recognized segments and hotword candidates.
+3. **Contextual Replacement**: Replacing high-probability errors with the correct hotword before the text is displayed to the user.
+
+## 📄 License
+
+This project is licensed under the Apache 2.0 License.
+
+---
+*Powered by Alibaba Qwen Team's Qwen3-ASR-1.7B.*
