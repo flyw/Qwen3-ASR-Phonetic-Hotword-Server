@@ -155,7 +155,7 @@ This project solves this by:
 2. **Fuzzy Matching**: Calculating the phonetic similarity between recognized segments and hotword candidates.
 3. **Contextual Replacement**: Replacing high-probability errors with the correct hotword before the text is displayed to the user.
 
-## ❤️ Acknowledgements (鸣谢)
+## ❤️ Acknowledgements
 
 We would like to express our gratitude to the following projects and teams for their foundational work:
 
