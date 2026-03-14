@@ -155,6 +155,15 @@ This project solves this by:
 2. **Fuzzy Matching**: Calculating the phonetic similarity between recognized segments and hotword candidates.
 3. **Contextual Replacement**: Replacing high-probability errors with the correct hotword before the text is displayed to the user.
 
+## ❤️ Acknowledgements (鸣谢)
+
+We would like to express our gratitude to the following projects and teams for their foundational work:
+
+- **[Alibaba Qwen Team](https://github.com/QwenLM/Qwen-ASR)**: For developing the state-of-the-art **Qwen3-ASR-1.7B** model and providing the community with high-performance speech recognition capabilities.
+- **[vLLM](https://github.com/vllm-project/vllm)**: For the exceptional inference engine that makes real-time, high-throughput streaming possible.
+- **[FastAPI](https://fastapi.tiangolo.com/)**: For the robust and high-performance web framework.
+- **[pypinyin](https://github.com/mozillazg/python-pinyin)**: For the efficient Pinyin conversion library essential to our AEC logic.
+
 ## 📄 License
 
 This project is licensed under the Apache 2.0 License.
