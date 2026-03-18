@@ -44,8 +44,8 @@ async def lifespan(app: FastAPI):
         # 核心修复：通过降低 max_model_len 来减少显存占用
         asr_model = Qwen3ASRModel.LLM(
             model=path,
-            gpu_memory_utilization=0.6, 
-            max_model_len=8192,         
+            gpu_memory_utilization=0.55, 
+            max_model_len=2048,         
             max_inference_batch_size=8,
             max_new_tokens=1024,
         )
@@ -181,8 +181,8 @@ async def websocket_endpoint(websocket: WebSocket):
                     
                     await websocket.send_json({
                         "type": "final",
-                        "text": final_text,
-                        "corrected_text": corrected_text
+                        "text": corrected_text,
+                        "model_text": final_text
                     })
                     continue
 
@@ -200,21 +200,22 @@ async def websocket_endpoint(websocket: WebSocket):
                 process_time = time.perf_counter() - process_start
                 
                 raw_text = state.text
-                
+
                 # 核心改进：中间结果也实时进行 AEC 纠错
                 corrected_intermediate = aec.correct(raw_text) if aec else raw_text
-                
+
                 # 基于纠错后的文本进行去重
                 is_changed = corrected_intermediate != getattr(websocket, "last_text", "")
                 if is_changed or process_time > 0.05 or chunk_count % 20 == 0:
                     print(f"[{recv_time:7.3f}s] Chunk #{chunk_count:04d} | 耗时: {process_time:6.4f}s | 输出: {corrected_intermediate}")
-                
+
                 # 只有修正后的文本变化时才发送给前端
                 if is_changed:
                     websocket.last_text = corrected_intermediate
                     await websocket.send_json({
                         "type": "intermediate",
                         "text": corrected_intermediate,
+                        "model_text": raw_text,
                         "chunk_id": chunk_count,
                         "recv_time": recv_time
                     })

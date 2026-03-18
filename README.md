@@ -48,12 +48,17 @@ Qwen3-ASR-Phonetic-Hotword/
 
 ### 1. Environment Setup
 
-Ensure you have a GPU environment with CUDA 12.1+ support. Create a virtual environment and install dependencies:
+Ensure you have a GPU environment with CUDA 12.1+ support. Create a conda environment and install dependencies:
 
 ```bash
-pip install torch vllm fastapi uvicorn pydantic numpy pypinyin modelscope huggingface_hub
-# Install the core Qwen-ASR library
-pip install qwen-asr
+# Create a new conda environment with Python 3.12
+conda create -n qwen3-asr python=3.12 -y
+
+# Activate the environment
+conda activate qwen3-asr
+
+# Install dependencies (vllm will install torch as a dependency)
+pip install vllm fastapi uvicorn pydantic numpy pypinyin modelscope huggingface_hub qwen-asr
 ```
 
 ### 2. Download Model Weights
@@ -159,7 +164,7 @@ This project solves this by:
 
 We would like to express our gratitude to the following projects and teams for their foundational work:
 
-- **[Alibaba Qwen Team](https://github.com/QwenLM/Qwen-ASR)**: For developing the state-of-the-art **Qwen3-ASR-1.7B** model and providing the community with high-performance speech recognition capabilities.
+- **[Qwen3-ASR](https://github.com/QwenLM/Qwen3-ASR)**: For developing the state-of-the-art **Qwen3-ASR-1.7B** model and providing the community with high-performance speech recognition capabilities.
 - **[vLLM](https://github.com/vllm-project/vllm)**: For the exceptional inference engine that makes real-time, high-throughput streaming possible.
 - **[FastAPI](https://fastapi.tiangolo.com/)**: For the robust and high-performance web framework.
 - **[pypinyin](https://github.com/mozillazg/python-pinyin)**: For the efficient Pinyin conversion library essential to our AEC logic.
@@ -169,4 +174,4 @@ We would like to express our gratitude to the following projects and teams for t
 This project is licensed under the Apache 2.0 License.
 
 ---
-*Powered by Alibaba Qwen Team's Qwen3-ASR-1.7B.*
+*Powered by Qwen3-ASR-1.7B.*

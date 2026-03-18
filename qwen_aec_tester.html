@@ -117,13 +117,21 @@
     </div>
 
     <div class="form-group">
-        <label for="audioFile">🎵 上传测试音频 (.wav, .mp3 等) - 将模拟 64ms/包流式发送</label>
+        <label for="audioFile">🎵 上传测试音频 (.wav, .mp3 等)</label>
         <input type="file" id="audioFile" accept="audio/*">
+    </div>
+
+    <div class="form-group">
+        <label>
+            <input type="checkbox" id="streamingMode" checked onchange="toggleMode()">
+            启用流式识别模式 (取消勾选则为非流式一次性识别)
+        </label>
     </div>
 
     <div class="btn-group">
         <button id="runBtn" onclick="startStreaming()">🚀 开始流式识别</button>
         <button id="stopBtn" onclick="stopStreaming()">⏹️ 停止并查看最终结果</button>
+        <button id="runNonStreamBtn" onclick="startNonStreaming()" style="display: none;">🚀 开始非流式识别</button>
     </div>
     
     <div id="loading">✨ 正在连接 WebSocket 并初始化 ASR 状态...</div>
@@ -135,12 +143,12 @@
 
     <div class="streaming-container">
         <div class="panel">
-            <div class="panel-title">实时识别结果 (Incremental)</div>
+            <div class="panel-title">识别结果</div>
             <div class="text-display" id="streamingText">等待开始...</div>
         </div>
-        
+
         <div class="panel">
-            <div class="panel-title">流式传输日志 (接收 vs 输出)</div>
+            <div class="panel-title">传输日志 <span id="logModeLabel" style="font-weight: normal; font-size: 0.85rem;">(流式)</span></div>
             <div id="logList"></div>
         </div>
     </div>
@@ -151,6 +159,16 @@
     let audioCtx = null;
     let isStreaming = false;
     let startTime = 0;
+
+    function toggleMode() {
+        const isStream = document.getElementById('streamingMode').checked;
+        document.getElementById('runBtn').style.display = isStream ? 'block' : 'none';
+        document.getElementById('runNonStreamBtn').style.display = isStream ? 'none' : 'block';
+        document.getElementById('logModeLabel').innerText = isStream ? '(流式)' : '(非流式)';
+    }
+
+    // 初始化按钮状态
+    toggleMode();
 
     function addLog(msg, type = 'info') {
         const logList = document.getElementById('logList');
@@ -251,11 +269,11 @@
                 addLog(`OUTPUT: ${data.text}`, 'out');
             } else if (data.type === "final") {
                 // 展示最终结算结果
-                document.getElementById('streamingText').innerHTML = 
-                    `<div style="color: #059669; font-weight: bold;">[最终输出] ${data.text}</div>` + 
-                    `<div style="color: #2563eb; font-weight: bold; margin-top: 10px;">[AEC 纠错] ${data.corrected_text}</div>`;
-                addLog(`FINAL: ${data.corrected_text}`, 'out');
-                
+                document.getElementById('streamingText').innerHTML =
+                    `<div style="color: #059669; font-weight: bold;">[最终输出] ${data.text}</div>` +
+                    `<div style="color: #64748b; font-size: 0.9rem; margin-top: 10px;">[模型原始] ${data.model_text}</div>`;
+                addLog(`FINAL: ${data.text}`, 'out');
+
                 // 停止之后不要立刻关闭，让用户看一眼
                 isStreaming = false;
                 setTimeout(() => stopStreaming(), 100);
@@ -281,6 +299,83 @@
         if (ws) ws.close();
         isStreaming = false;
         if (audioCtx) audioCtx.close();
+    }
+
+    async function startNonStreaming() {
+        const fileInput = document.getElementById('audioFile');
+        const hotwords = document.getElementById('hotwords').value;
+
+        if (!fileInput.files || fileInput.files.length === 0) {
+            alert("请先选择一个音频文件");
+            return;
+        }
+
+        const file = fileInput.files[0];
+        const runBtn = document.getElementById('runNonStreamBtn');
+        const loading = document.getElementById('loading');
+        const statusBar = document.getElementById('statusBar');
+        const streamingText = document.getElementById('streamingText');
+        const logList = document.getElementById('logList');
+
+        runBtn.disabled = true;
+        loading.style.display = 'block';
+        statusBar.style.display = 'none';
+        streamingText.innerText = '正在识别...';
+        logList.innerHTML = '';
+
+        startTime = performance.now();
+        addLog('正在读取音频文件...');
+
+        try {
+            // 将音频文件转为 Base64
+            const arrayBuffer = await file.arrayBuffer();
+            const base64Audio = arrayBufferToBase64(arrayBuffer);
+            addLog(`音频加载完成: ${file.size} bytes`);
+
+            // 调用非流式 API
+            addLog('正在调用 /api/transcribe 接口...');
+            const response = await fetch('/api/transcribe', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    audio_base64: base64Audio,
+                    hotwords: hotwords
+                })
+            });
+
+            if (!response.ok) {
+                const errData = await response.json();
+                throw new Error(errData.detail || errData.message || '请求失败');
+            }
+
+            const result = await response.json();
+            const totalTime = ((performance.now() - startTime) / 1000).toFixed(3);
+
+            addLog(`识别完成！总耗时：${totalTime}s`);
+            addLog(`ASR 耗时：${result.metrics.asr_time}`, 'out');
+            addLog(`AEC 耗时：${result.metrics.aec_time}`, 'out');
+
+            streamingText.innerHTML =
+                `<div style="color: #059669; font-weight: bold;">[最终输出] ${result.corrected_text}</div>` +
+                `<div style="color: #64748b; font-size: 0.9rem; margin-top: 10px;">[模型原始] ${result.raw_text}</div>` +
+                `<div style="color: #64748b; font-size: 0.9rem; margin-top: 10px;">总耗时：${result.metrics.total_time}</div>`;
+
+        } catch (err) {
+            addLog('错误：' + err.message);
+            streamingText.innerText = '识别失败：' + err.message;
+        } finally {
+            loading.style.display = 'none';
+            runBtn.disabled = false;
+        }
+    }
+
+    function arrayBufferToBase64(buffer) {
+        const bytes = new Uint8Array(buffer);
+        let binary = '';
+        for (let i = 0; i < bytes.byteLength; i++) {
+            binary += String.fromCharCode(bytes[i]);
+        }
+        return btoa(binary);
     }
 </script>
 
