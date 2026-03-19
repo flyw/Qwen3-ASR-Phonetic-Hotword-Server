@@ -147,13 +147,12 @@
                 startTime = performance.now();
                 addLog(`WebSocket 已连接 (ID: ${clientId})`);
                 
-                // 发送初始配置
+                // 发送初始配置 (强制 Auto-Detect)
                 ws.send(JSON.stringify({ 
                     client_id: clientId,
-                    hotwords: hotwords,
-                    language: "Chinese"
+                    hotwords: hotwords
                 }));
-                addLog("配置已发送，开始分片传输音频...");
+                addLog(`配置已发送: ID=${clientId}, 模式=自动语言检测, 热词=${hotwords}`);
                 
                 // 3. 开始循环发送
                 isStreaming = true;

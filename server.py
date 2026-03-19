@@ -23,7 +23,7 @@ from contextlib import asynccontextmanager
 class TranscribeRequest(BaseModel):
     audio_base64: str  # Base64 编码的音频数据 (包含 data URI scheme)
     hotwords: str      # 以逗号分隔的热词
-    language: Optional[str] = "Chinese" # 默认中文，设为 None 则自动检测
+    language: Optional[str] = None # 强制自动检测
     client_id: Optional[str] = "default"
 
 # 全局配置和模型
@@ -34,28 +34,38 @@ config = {
 asr_model = None
 asr_lock = asyncio.Lock() # 用于 transformers 模式的并发控制
 
-# 语言映射表：将模型返回的原始名称转换为 ISO 代码
+# 语言映射表：将模型返回的原始名称转换为 ISO 代码 (完整支持 30 种语言)
 LANGUAGE_MAP = {
     "Chinese": "zh-CN",
     "English": "en-US",
     "Cantonese": "zh-HK",
-    "Japanese": "ja-JP",
-    "Korean": "ko-KR",
+    "Arabic": "ar-SA",
     "German": "de-DE",
     "French": "fr-FR",
     "Spanish": "es-ES",
     "Portuguese": "pt-PT",
+    "Indonesian": "id-ID",
     "Italian": "it-IT",
+    "Korean": "ko-KR",
     "Russian": "ru-RU",
     "Thai": "th-TH",
     "Vietnamese": "vi-VN",
-    "Arabic": "ar-SA",
-    "Hindi": "hi-IN",
-    "Indonesian": "id-ID",
+    "Japanese": "ja-JP",
     "Turkish": "tr-TR",
+    "Hindi": "hi-IN",
     "Malay": "ms-MY",
     "Dutch": "nl-NL",
     "Swedish": "sv-SE",
+    "Danish": "da-DK",
+    "Finnish": "fi-FI",
+    "Polish": "pl-PL",
+    "Czech": "cs-CZ",
+    "Filipino": "fil-PH",
+    "Persian": "fa-IR",
+    "Greek": "el-GR",
+    "Romanian": "ro-RO",
+    "Hungarian": "hu-HU",
+    "Macedonian": "mk-MK"
 }
 
 def format_language(lang_str: str) -> str:
@@ -127,20 +137,20 @@ async def api_transcribe(request: TranscribeRequest):
     audio_input = ensure_data_uri(request.audio_base64)
     client_id = request.client_id
     
-    print(f"[{client_id}] 开始 ASR 识别 (非流式)，注入 Context: {context_str}, 语言: {request.language or 'Auto-Detect'}")
+    print(f"[{client_id}] 开始 ASR 识别 (非流式)，注入 Context: {context_str}, 模式: Auto-Detect")
     try:
         if config["backend"] == "transformers":
             async with asr_lock:
                 results = asr_model.transcribe(
                     audio=audio_input,
                     context=context_str,
-                    language=request.language
+                    language=None
                 )
         else:
             results = asr_model.transcribe(
                 audio=audio_input,
                 context=context_str,
-                language=request.language
+                language=None
             )
         raw_text = results[0].text
     except Exception as e:
@@ -193,13 +203,13 @@ async def websocket_endpoint(websocket: WebSocket):
     last_proc_len = 0 # For Transformers (to avoid too frequent intermediate)
 
     async def run_transformers_inference(samples, current_hw_list, current_lang, current_aec):
-        """运行 transformers 推理并返回结果"""
+        """运行 transformers 推理并返回结果 (强制 Auto-Detect)"""
         # 使用 to_thread 避免阻塞事件循环
         results = await asyncio.to_thread(
             asr_model.transcribe,
             audio=(samples, 16000),
             context=", ".join(current_hw_list) if current_hw_list else "",
-            language=current_lang
+            language=None
         )
         raw = results[0].text
         corr = current_aec.correct(raw) if current_aec else raw
@@ -244,20 +254,17 @@ async def websocket_endpoint(websocket: WebSocket):
                     hotwords_str = ", ".join(hw_list)
                     aec = PhoneticAEC(hotwords=hw_list, threshold=0.70)
                     print(f"[{client_id}] 配置更新: hotwords={hotwords_str}")
-                if "language" in data:
-                    language = data["language"]
-                    print(f"[{client_id}] 配置更新: language={language}")
                 
-                # 初始化 vLLM 状态 (如果需要)
+                # 初始化 vLLM 状态 (如果需要，强制 Auto-Detect)
                 if config["backend"] == "vllm" and state is None:
                     state = asr_model.init_streaming_state(
                         context=hotwords_str,
-                        language=language,
+                        language=None,
                         unfixed_chunk_num=2,
                         unfixed_token_num=5,
                         chunk_size_sec=0.8,
                     )
-                    print(f"[{client_id}] vLLM 状态已初始化")
+                    print(f"[{client_id}] vLLM 状态已初始化 (Auto-Detect)")
 
                 # 处理结束信号
                 if data.get("type") == "end" or data.get("signal") == "end":

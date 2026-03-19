@@ -98,9 +98,9 @@ python server.py --backend vllm --port 8000
 
 To build your own client (Mobile, Desktop, or Web), follow these specifications to interact with the **Qwen3-ASR-Phonetic-Hotword-Server**.
 
-### 1. Connection Protocol
-- **Protocol**: WebSocket (WS/WSS)
-- **Endpoint**: `/api/stream`
+### 1. API Endpoint Overview
+- **HTTP POST**: `/api/transcribe` (Full audio transcription)
+- **WebSocket**: `/api/stream` (Real-time/Simulated streaming)
 
 ### 2. Audio Specifications
 The server expects raw PCM audio data with the following configuration:
@@ -109,47 +109,90 @@ The server expects raw PCM audio data with the following configuration:
 - **Channels**: Mono (1 channel)
 - **Recommended Chunk Size**: 1024 samples (~64ms) per packet.
 
-### 3. Communication Flow
+### 3. HTTP API Transcription
+For non-streaming tasks, use the POST method:
+- **Payload**:
+  ```json
+  {
+    "audio_base64": "data:audio/wav;base64,...",
+    "hotwords": "Huawei, OpenAI, Qwen3",
+    "client_id": "unique_client_123"
+  }
+  ```
+  *(Note: `language` is automatically detected by the server.)*
+- **Response**:
+  ```json
+  {
+    "status": "success",
+    "client_id": "unique_client_123",
+    "raw_text": "你好世界",
+    "corrected_text": "你好世界",
+    "language": "zh-CN",
+    "metrics": { "asr_time": "0.45s", "aec_time": "0.01s", "total_time": "0.50s" }
+  }
+  ```
 
-#### Step 1: Initialization (JSON Text)
-Send a JSON message to configure the hotwords for the session:
+### 4. WebSocket Communication Flow
+
+#### Step 1: Initialization & Configuration
+Send a JSON message to configure the session:
 ```json
 {
+  "client_id": "unique_client_123",
   "hotwords": "Huawei, OpenAI, Qwen3"
 }
 ```
+*(Note: Manual language specification is deprecated; the server enforces Auto-Detection for accuracy.)*
 
 #### Step 2: Streaming Audio (Binary)
 Stream raw PCM bytes continuously. Each 1024-sample chunk should be sent as a binary WebSocket frame.
 
-#### Step 3: Receiving Intermediate Results (JSON Text)
-The server sends real-time recognized text as it processes the audio:
+#### Step 3: Receiving Intermediate Results
+The server sends real-time recognized text. For **vLLM** backend, this is true streaming; for **Transformers** backend, this is simulated (accumulated) streaming:
 ```json
 {
   "type": "intermediate",
-  "text": "Hello, this is a test using Qwen3",
-  "chunk_id": 42,
-  "recv_time": 2.56
+  "client_id": "unique_client_123",
+  "text": "Hello, this is a test", 
+  "model_text": "Hello this is a test",
+  "language": "en-US",
+  "chunk_id": 42
 }
 ```
+*`text` is the AEC-corrected version; `model_text` is the raw ASR output.*
 
-#### Step 4: Finalization (JSON Text)
-When the audio stream ends, send an explicit end signal to force-flush the model's look-ahead buffer:
+#### Step 4: Finalization
+When the stream ends, send an explicit end signal:
 ```json
-{
-  "type": "end"
-}
+{ "signal": "end" } 
 ```
 
-#### Step 5: Receiving Final Result (JSON Text)
-The server will respond with the finalized, AEC-corrected text:
+#### Step 5: Receiving Final Result
 ```json
 {
   "type": "final",
-  "text": "Hello, this is a test using Qwen3",
-  "corrected_text": "Hello, this is a test using Qwen3-ASR"
+  "client_id": "unique_client_123",
+  "text": "Hello, this is a test using Qwen3-ASR",
+  "model_text": "Hello this is a test using Qwen3",
+  "language": "en-US"
 }
 ```
+
+### 5. Supported Languages
+The ASR model automatically detects the following 30 languages and returns their corresponding ISO codes:
+
+| Language | ISO Code | Language | ISO Code | Language | ISO Code |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| Chinese | `zh-CN` | English | `en-US` | Cantonese | `zh-HK` |
+| Japanese | `ja-JP` | Korean | `ko-KR` | French | `fr-FR` |
+| German | `de-DE` | Spanish | `es-ES` | Russian | `ru-RU` |
+| Thai | `th-TH` | Vietnamese | `vi-VN` | Arabic | `ar-SA` |
+| Portuguese | `pt-PT` | Indonesian| `id-ID` | Italian | `it-IT` |
+| Turkish | `tr-TR` | Hindi | `hi-IN` | Malay | `ms-MY` |
+| Dutch | `nl-NL` | Swedish | `sv-SE` | Danish | `da-DK` |
+| Finnish | `fi-FI` | Polish | `pl-PL` | Czech | `cs-CZ` |
+| Filipino | `fil-PH` | Persian | `fa-IR` | Greek | `el-GR` |
+| Romanian | `ro-RO` | Hungarian | `hu-HU` | Macedonian| `mk-MK` |
 
 ## 💡 How Phonetic AEC Works
 
