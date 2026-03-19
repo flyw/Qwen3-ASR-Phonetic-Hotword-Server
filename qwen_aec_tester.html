@@ -7,150 +7,79 @@
     <style>
         :root {
             --primary: #3b82f6;
-            --primary-hover: #2563eb;
+            --success: #059669;
             --bg: #f8fafc;
-            --card-bg: #ffffff;
-            --text: #1e293b;
-            --border: #e2e8f0;
-            --success: #10b981;
         }
-
-        body {
-            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-            background-color: var(--bg);
-            color: var(--text);
-            margin: 0;
-            padding: 40px 20px;
-            display: flex;
-            justify-content: center;
-        }
-
-        .container {
-            width: 100%;
-            max-width: 900px;
-            background: var(--card-bg);
-            padding: 30px;
-            border-radius: 12px;
-            box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1);
-        }
-
-        h1 { font-size: 1.5rem; margin-top: 0; margin-bottom: 25px; color: var(--text); text-align: center; }
-
-        .form-group { margin-bottom: 20px; }
-        label { display: block; margin-bottom: 8px; font-weight: 600; font-size: 0.95rem; }
-        
-        input[type="text"], input[type="file"] {
-            width: 100%;
-            padding: 12px;
-            border: 1px solid var(--border);
-            border-radius: 6px;
-            box-sizing: border-box;
-            font-size: 1rem;
-        }
-        
-        .tip { font-size: 0.8rem; color: #64748b; margin-top: 6px; }
-
-        .btn-group { display: flex; gap: 10px; margin-top: 10px; }
-        button {
-            flex: 1;
-            padding: 14px;
-            background-color: var(--primary);
-            color: white;
-            border: none;
-            border-radius: 6px;
-            font-size: 1.05rem;
-            font-weight: 600;
-            cursor: pointer;
-            transition: background 0.2s;
-        }
-
-        button:hover { background-color: var(--primary-hover); }
-        button:disabled { background-color: #94a3b8; cursor: not-allowed; }
-        #stopBtn { background-color: #ef4444; display: none; }
-        #stopBtn:hover { background-color: #dc2626; }
-
-        .streaming-container {
-            margin-top: 30px;
-            display: grid;
-            grid-template-columns: 1fr 1fr;
-            gap: 20px;
-        }
-
-        .panel {
-            background: #f1f5f9;
-            padding: 15px;
-            border-radius: 8px;
-            border-left: 4px solid var(--primary);
-            min-height: 200px;
-            max-height: 400px;
-            overflow-y: auto;
-        }
-
-        .panel-title { font-weight: 700; margin-bottom: 10px; font-size: 0.9rem; color: #475569; display: flex; justify-content: space-between; }
-        .text-display { font-size: 1.1rem; line-height: 1.6; white-space: pre-wrap; word-break: break-all; }
-        
-        .log-item { font-size: 0.8rem; font-family: monospace; border-bottom: 1px solid #e2e8f0; padding: 4px 0; color: #64748b; }
-        .log-item.out { color: #2563eb; font-weight: 600; }
-
-        #loading { display: none; margin-top: 15px; font-size: 0.95rem; color: var(--primary); font-weight: 600; text-align: center; }
-        
-        .status-bar {
-            margin-top: 15px;
-            padding: 10px;
-            background: #f8fafc;
-            border-radius: 6px;
-            font-size: 0.85rem;
-            color: #64748b;
-            display: flex;
-            justify-content: space-between;
-        }
+        body { font-family: -apple-system, system-ui, sans-serif; background: var(--bg); margin: 0; padding: 20px; color: #1e293b; }
+        .container { max-width: 900px; margin: 0 auto; }
+        .card { background: white; border-radius: 12px; box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1); padding: 24px; margin-bottom: 20px; }
+        .header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 24px; }
+        h1 { margin: 0; font-size: 1.5rem; color: #0f172a; }
+        .status-badge { padding: 4px 12px; border-radius: 20px; font-size: 0.875rem; font-weight: 500; background: #e2e8f0; }
+        .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+        .form-group { margin-bottom: 16px; }
+        label { display: block; font-size: 0.875rem; font-weight: 600; margin-bottom: 6px; }
+        input, textarea { width: 100%; padding: 8px 12px; border: 1px solid #cbd5e1; border-radius: 6px; box-sizing: border-box; }
+        .btn { cursor: pointer; padding: 10px 20px; border-radius: 6px; border: none; font-weight: 600; transition: all 0.2s; }
+        .btn-primary { background: var(--primary); color: white; width: 100%; }
+        .btn-primary:hover { background: #2563eb; }
+        .btn-stop { background: #ef4444; color: white; display: none; }
+        #streamingText { min-height: 80px; padding: 16px; background: #f1f5f9; border-radius: 8px; margin-top: 12px; line-height: 1.6; }
+        #logList { height: 300px; overflow-y: auto; font-family: monospace; font-size: 0.8rem; background: #1e293b; color: #e2e8f0; padding: 12px; border-radius: 8px; }
+        .log-item { margin-bottom: 4px; border-bottom: 1px solid #334155; padding-bottom: 2px; }
+        .log-item.out { color: #10b981; }
+        .metrics { display: flex; gap: 16px; font-size: 0.8rem; color: #64748b; margin-top: 12px; }
     </style>
 </head>
 <body>
 
 <div class="container">
-    <h1>🎙️ Qwen3-ASR 流式识别与纠错</h1>
-    
-    <div class="form-group">
-        <label for="hotwords">🔥 热词配置 (逗号分隔)</label>
-        <input type="text" id="hotwords" value="科技园i站, 华为, 人工智能" placeholder="例如：科技园i站, 华为">
-    </div>
-
-    <div class="form-group">
-        <label for="audioFile">🎵 上传测试音频 (.wav, .mp3 等)</label>
-        <input type="file" id="audioFile" accept="audio/*">
-    </div>
-
-    <div class="form-group">
-        <label>
-            <input type="checkbox" id="streamingMode" checked onchange="toggleMode()">
-            启用流式识别模式 (取消勾选则为非流式一次性识别)
-        </label>
-    </div>
-
-    <div class="btn-group">
-        <button id="runBtn" onclick="startStreaming()">🚀 开始流式识别</button>
-        <button id="stopBtn" onclick="stopStreaming()">⏹️ 停止并查看最终结果</button>
-        <button id="runNonStreamBtn" onclick="startNonStreaming()" style="display: none;">🚀 开始非流式识别</button>
-    </div>
-    
-    <div id="loading">✨ 正在连接 WebSocket 并初始化 ASR 状态...</div>
-
-    <div class="status-bar" id="statusBar" style="display: none;">
-        <span id="connStatus">状态: 准备中</span>
-        <span id="timerStatus">已发送: 0.00s</span>
-    </div>
-
-    <div class="streaming-container">
-        <div class="panel">
-            <div class="panel-title">识别结果</div>
-            <div class="text-display" id="streamingText">等待开始...</div>
+    <div class="card">
+        <div class="header">
+            <h1>🎙️ Qwen3-ASR 流式识别与纠错</h1>
+            <div id="connStatus" class="status-badge">状态: 未连接</div>
         </div>
 
-        <div class="panel">
-            <div class="panel-title">传输日志 <span id="logModeLabel" style="font-weight: normal; font-size: 0.85rem;">(流式)</span></div>
-            <div id="logList"></div>
+        <div class="grid">
+            <div class="form-group">
+                <label>选择音频文件 (WAV/MP3)</label>
+                <input type="file" id="audioFile" accept="audio/*">
+            </div>
+            <div class="form-group">
+                <label>模式切换</label>
+                <div style="display: flex; gap: 10px; margin-top: 8px;">
+                    <input type="checkbox" id="streamingMode" checked onchange="toggleMode()" style="width: auto;"> 
+                    <span>启用实时流式 (WebSocket)</span>
+                </div>
+            </div>
         </div>
+
+        <div class="form-group">
+            <label>自定义热词 (逗号分隔，支持中文/英文/拼音)</label>
+            <textarea id="hotwords" rows="2" placeholder="例如：阿里云, 达摩院, Qwen3, 科技园"></textarea>
+        </div>
+
+        <button id="runBtn" class="btn btn-primary" onclick="startStreaming()">开始流式识别</button>
+        <button id="runNonStreamBtn" class="btn btn-primary" style="display: none;" onclick="startNonStreaming()">开始全文识别</button>
+        <button id="stopBtn" class="btn btn-stop" onclick="stopStreaming()" style="width: 100%; margin-top: 10px;">停止发送</button>
+
+        <div id="loading" style="display: none; margin-top: 10px; text-align: center; color: var(--primary);">✨ 正在处理...</div>
+        
+        <div id="statusBar" style="display: none; justify-content: space-between; margin-top: 20px; font-size: 0.85rem; color: #64748b;">
+            <span id="timerStatus">已发送: 0.00s</span>
+            <span id="speedStatus">进度: 准备中</span>
+        </div>
+
+        <div id="streamingText">等待输入...</div>
+        <div id="resultArea" style="margin-top: 15px; border-top: 1px dashed #cbd5e1; padding-top: 15px;"></div>
+    </div>
+
+    <div class="card" style="padding: 0; overflow: hidden;">
+        <div style="padding: 12px 20px; background: #334155; color: white; display: flex; justify-content: space-between; align-items: center;">
+            <span style="font-weight: 600;">传输日志 <span id="logModeLabel">(流式)</span></span>
+            <button onclick="document.getElementById('logList').innerHTML=''" style="background: none; border: 1px solid #475569; color: #cbd5e1; cursor: pointer; font-size: 0.7rem; border-radius: 4px;">清除</button>
+        </div>
+        <div id="logList"></div>
     </div>
 </div>
 
@@ -167,16 +96,13 @@
         document.getElementById('logModeLabel').innerText = isStream ? '(流式)' : '(非流式)';
     }
 
-    // 初始化按钮状态
-    toggleMode();
-
     function addLog(msg, type = 'info') {
         const logList = document.getElementById('logList');
         const item = document.createElement('div');
         item.className = `log-item ${type === 'out' ? 'out' : ''}`;
-        item.innerText = `[${((performance.now() - startTime)/1000).toFixed(3)}s] ${msg}`;
+        item.innerText = `[${((performance.now() - (startTime || performance.now()))/1000).toFixed(3)}s] ${msg}`;
         logList.prepend(item);
-        if (logList.childNodes.length > 50) logList.removeChild(logList.lastChild);
+        if (logList.childNodes.length > 100) logList.removeChild(logList.lastChild);
     }
 
     async function startStreaming() {
@@ -193,51 +119,61 @@
         document.getElementById('stopBtn').style.display = "block";
         document.getElementById('loading').style.display = "block";
         document.getElementById('statusBar').style.display = "flex";
-        document.getElementById('streamingText').innerText = "";
-        document.getElementById('logList').innerHTML = "";
+        document.getElementById('streamingText').innerText = "初始化中...";
+        document.getElementById('resultArea').innerHTML = "";
         
-        // 1. 初始化 WebSocket
-        const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-        const wsUrl = `${protocol}//${window.location.host}/api/stream`;
-        ws = new WebSocket(wsUrl);
-        
-        ws.onopen = async () => {
-            document.getElementById('connStatus').innerText = "状态: 已连接";
-            document.getElementById('loading').style.display = "none";
-            startTime = performance.now();
-            addLog("WebSocket 已连接，正在读取音频...");
+        try {
+            // 1. 先解码音频 (16kHz Mono)
+            addLog("正在读取并解码音频文件...");
+            audioCtx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 16000 });
+            const arrayBuffer = await file.arrayBuffer();
+            const audioBuffer = await audioCtx.decodeAudioData(arrayBuffer);
+            const pcmData = audioBuffer.getChannelData(0); 
+            addLog(`音频加载完成: 时长 ${audioBuffer.duration.toFixed(2)}s`);
+
+            // 2. 初始化 WebSocket
+            const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+            const wsUrl = `${protocol}//${window.location.host}/api/stream`;
+            addLog(`正在连接 WebSocket: ${wsUrl}`);
+            ws = new WebSocket(wsUrl);
             
-            // 发送热词配置
-            ws.send(JSON.stringify({ hotwords: hotwords }));
-            
-            // 2. 加载并解码音频
-            try {
-                audioCtx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 16000 });
-                const arrayBuffer = await file.arrayBuffer();
-                const audioBuffer = await audioCtx.decodeAudioData(arrayBuffer);
+            const clientId = "client_" + Math.random().toString(36).substr(2, 9);
+
+            ws.onopen = () => {
+                document.getElementById('connStatus').innerText = "状态: 已连接";
+                document.getElementById('connStatus').style.background = "#10b981";
+                document.getElementById('connStatus').style.color = "white";
+                document.getElementById('loading').style.display = "none";
+                startTime = performance.now();
+                addLog(`WebSocket 已连接 (ID: ${clientId})`);
                 
-                // 获取单声道数据
-                const pcmData = audioBuffer.getChannelData(0); 
-                addLog(`音频加载完成: 时长 ${audioBuffer.duration.toFixed(2)}s, 采样率 ${audioBuffer.sampleRate}Hz`);
+                // 发送初始配置
+                ws.send(JSON.stringify({ 
+                    client_id: clientId,
+                    hotwords: hotwords,
+                    language: "Chinese"
+                }));
+                addLog("配置已发送，开始分片传输音频...");
                 
-                // 3. 开始分片发送 (64ms = 1024 samples @ 16kHz)
+                // 3. 开始循环发送
                 isStreaming = true;
-                const chunkSize = 1024; 
+                const chunkSize = 1024; // 64ms @ 16kHz
                 let offset = 0;
+                let chunkCount = 0;
                 
                 const sendNextChunk = () => {
-                    if (!isStreaming) return;
+                    if (!isStreaming || !ws || ws.readyState !== WebSocket.OPEN) return;
                     
                     if (offset >= pcmData.length) {
-                        addLog("音频发送完毕，正在获取最终识别结果...");
-                        ws.send(JSON.stringify({ type: "end" }));
+                        addLog("音频发送完毕，正在等待最终结果...");
+                        ws.send(JSON.stringify({ signal: "end" }));
                         return;
                     }
                     
                     const end = Math.min(offset + chunkSize, pcmData.length);
                     const slice = pcmData.slice(offset, end);
                     
-                    // 将 Float32 转为 Int16
+                    // Float32 -> PCM16
                     const pcm16 = new Int16Array(slice.length);
                     for (let i = 0; i < slice.length; i++) {
                         const s = Math.max(-1, Math.min(1, slice[i]));
@@ -246,62 +182,74 @@
                     
                     ws.send(pcm16.buffer);
                     offset += chunkSize;
+                    chunkCount++;
+                    
+                    if (chunkCount % 50 === 0) console.log(`Sent ${chunkCount} chunks`);
                     
                     const sentSec = (offset / 16000).toFixed(2);
-                    document.getElementById('timerStatus').innerText = `已发送: ${sentSec}s`;
+                    document.getElementById('timerStatus').innerText = `已发送: ${sentSec}s | 包数: ${chunkCount}`;
+                    document.getElementById('speedStatus').innerText = `进度: ${Math.round(offset/pcmData.length*100)}%`;
                     
                     // 模拟实时：每 64ms 发送一包
                     setTimeout(sendNextChunk, 64);
                 };
                 
                 sendNextChunk();
+            };
+            
+            ws.onmessage = (event) => {
+                const data = JSON.parse(event.data);
+                const idPrefix = data.client_id ? `[${data.client_id}] ` : '';
                 
-            } catch (err) {
-                addLog("音频处理失败: " + err.message);
-                stopStreaming();
-            }
-        };
-        
-        ws.onmessage = (event) => {
-            const data = JSON.parse(event.data);
-            if (data.type === "intermediate") {
-                document.getElementById('streamingText').innerText = data.text;
-                const langText = data.language ? ` [${data.language}]` : '';
-                addLog(`OUTPUT: ${data.text}${langText}`, 'out');
-            } else if (data.type === "final") {
-                // 展示最终结算结果
-                const langHtml = data.language ? `<div style="color: #6366f1; font-size: 0.8rem; margin-top: 4px;">[检测到语言]: ${data.language}</div>` : '';
-                document.getElementById('streamingText').innerHTML =
-                    `<div style="color: #059669; font-weight: bold;">[最终输出] ${data.text}</div>` +
-                    `<div style="color: #64748b; font-size: 0.9rem; margin-top: 10px;">[模型原始] ${data.model_text}</div>` +
-                    langHtml;
-                addLog(`FINAL: ${data.text}${data.language ? ` (${data.language})` : ''}`, 'out');
-
-                // 停止之后不要立刻关闭，让用户看一眼
+                if (data.type === "intermediate") {
+                    document.getElementById('streamingText').innerText = data.text;
+                    const langText = data.language ? ` [${data.language}]` : '';
+                    addLog(`${idPrefix}OUTPUT: ${data.text}${langText}`, 'out');
+                } else if (data.type === "final") {
+                    const langHtml = data.language ? `<div style="color: #6366f1; font-size: 0.8rem; margin-top: 4px;">[检测到语言]: ${data.language}</div>` : '';
+                    document.getElementById('streamingText').innerHTML =
+                        `<div style="color: #059669; font-weight: bold;">[最终纠错] ${data.text}</div>` +
+                        `<div style="color: #64748b; font-size: 0.9rem; margin-top: 10px;">[模型原始] ${data.model_text}</div>` +
+                        langHtml;
+                    addLog(`${idPrefix}FINAL: ${data.text}${data.language ? ` (${data.language})` : ''}`, 'out');
+                    isStreaming = false;
+                    setTimeout(() => stopStreaming(), 100);
+                } else if (data.error) {
+                    addLog(`${idPrefix}ERROR: ${data.error}`);
+                    alert("错误: " + data.error);
+                }
+            };
+            
+            ws.onclose = () => {
+                document.getElementById('connStatus').innerText = "状态: 未连接";
+                document.getElementById('connStatus').style.background = "#e2e8f0";
+                document.getElementById('connStatus').style.color = "#1e293b";
+                document.getElementById('runBtn').disabled = false;
+                document.getElementById('stopBtn').style.display = "none";
                 isStreaming = false;
-                setTimeout(() => stopStreaming(), 100);
-            } else if (data.error) {
-                addLog("ERROR: " + data.error);
-            }
-        };
-        
-        ws.onclose = () => {
-            document.getElementById('connStatus').innerText = "状态: 已断开";
+                addLog("WebSocket 连接已关闭");
+            };
+            
+            ws.onerror = (err) => {
+                addLog("WebSocket 错误", 'error');
+                console.error(err);
+            };
+
+        } catch (err) {
+            addLog("初始化失败: " + err.message);
             document.getElementById('runBtn').disabled = false;
-            document.getElementById('stopBtn').style.display = "none";
-            isStreaming = false;
-        };
-        
-        ws.onerror = (err) => {
-            addLog("WebSocket 错误");
-            console.error(err);
-        };
+            document.getElementById('loading').style.display = "none";
+        }
     }
 
     function stopStreaming() {
-        if (ws) ws.close();
+        if (ws) {
+            if (isStreaming) ws.send(JSON.stringify({ signal: "end" }));
+            setTimeout(() => ws.close(), 500);
+        }
         isStreaming = false;
-        if (audioCtx) audioCtx.close();
+        document.getElementById('runBtn').disabled = false;
+        document.getElementById('stopBtn').style.display = "none";
     }
 
     async function startNonStreaming() {
@@ -316,59 +264,48 @@
         const file = fileInput.files[0];
         const runBtn = document.getElementById('runNonStreamBtn');
         const loading = document.getElementById('loading');
-        const statusBar = document.getElementById('statusBar');
         const streamingText = document.getElementById('streamingText');
-        const logList = document.getElementById('logList');
+        const resultArea = document.getElementById('resultArea');
 
         runBtn.disabled = true;
         loading.style.display = 'block';
-        statusBar.style.display = 'none';
-        streamingText.innerText = '正在识别...';
-        logList.innerHTML = '';
-
+        streamingText.innerText = '正在上传并识别...';
+        resultArea.innerHTML = '';
         startTime = performance.now();
-        addLog('正在读取音频文件...');
 
         try {
-            // 将音频文件转为 Base64
             const arrayBuffer = await file.arrayBuffer();
             const base64Audio = arrayBufferToBase64(arrayBuffer);
-            addLog(`音频加载完成: ${file.size} bytes`);
+            const clientId = "non-stream_" + Math.random().toString(36).substr(2, 9);
+            addLog(`正在调用非流式接口 (ID: ${clientId})...`);
 
-            // 调用非流式 API
-            addLog('正在调用 /api/transcribe 接口...');
             const response = await fetch('/api/transcribe', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     audio_base64: base64Audio,
-                    hotwords: hotwords
+                    hotwords: hotwords,
+                    client_id: clientId
                 })
             });
 
-            if (!response.ok) {
-                const errData = await response.json();
-                throw new Error(errData.detail || errData.message || '请求失败');
-            }
-
+            if (!response.ok) throw new Error('请求失败');
             const result = await response.json();
-            const totalTime = ((performance.now() - startTime) / 1000).toFixed(3);
 
-            addLog(`识别完成！总耗时：${totalTime}s`);
-            addLog(`ASR 耗时：${result.metrics.asr_time}`, 'out');
-            addLog(`AEC 耗时：${result.metrics.aec_time}`, 'out');
-
+            addLog(`[${clientId}] 识别完成`);
             const langHtml = result.language ? `<div style="color: #6366f1; font-size: 0.9rem; margin-top: 5px;">[语言检测] ${result.language}</div>` : '';
 
             resultArea.innerHTML = 
-                `<div style="color: #059669; font-weight: bold;">[最终输出] ${result.corrected_text}</div>` +
+                `<div style="color: #3b82f6; font-size: 0.8rem; margin-bottom: 5px;">Client ID: ${clientId}</div>` +
+                `<div style="color: #059669; font-weight: bold;">[全文输出] ${result.corrected_text}</div>` +
                 `<div style="color: #64748b; font-size: 0.9rem; margin-top: 10px;">[模型原始] ${result.raw_text}</div>` +
                 langHtml +
-                `<div style="color: #64748b; font-size: 0.9rem; margin-top: 10px;">总耗时：${result.metrics.total_time}</div>`;
+                `<div style="color: #64748b; font-size: 0.8rem; margin-top: 10px;">ASR: ${result.metrics.asr_time} | 总耗时: ${result.metrics.total_time}</div>`;
+            streamingText.innerText = "全文识别已完成";
 
         } catch (err) {
-            addLog('错误：' + err.message);
-            streamingText.innerText = '识别失败：' + err.message;
+            addLog('非流式识别错误: ' + err.message);
+            streamingText.innerText = '识别失败';
         } finally {
             loading.style.display = 'none';
             runBtn.disabled = false;
@@ -376,11 +313,9 @@
     }
 
     function arrayBufferToBase64(buffer) {
-        const bytes = new Uint8Array(buffer);
         let binary = '';
-        for (let i = 0; i < bytes.byteLength; i++) {
-            binary += String.fromCharCode(bytes[i]);
-        }
+        const bytes = new Uint8Array(buffer);
+        for (let i = 0; i < bytes.byteLength; i++) binary += String.fromCharCode(bytes[i]);
         return btoa(binary);
     }
 </script>

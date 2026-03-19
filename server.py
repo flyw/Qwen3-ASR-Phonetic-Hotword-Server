@@ -1,6 +1,7 @@
 import argparse
 import time
 import asyncio
+import json
 from typing import List, Optional
 from pathlib import Path
 
@@ -23,6 +24,7 @@ class TranscribeRequest(BaseModel):
     audio_base64: str  # Base64 编码的音频数据 (包含 data URI scheme)
     hotwords: str      # 以逗号分隔的热词
     language: Optional[str] = "Chinese" # 默认中文，设为 None 则自动检测
+    client_id: Optional[str] = "default"
 
 # 全局配置和模型
 config = {
@@ -30,6 +32,7 @@ config = {
     "backend": "vllm" # 流式默认强制 vllm
 }
 asr_model = None
+asr_lock = asyncio.Lock() # 用于 transformers 模式的并发控制
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -89,14 +92,23 @@ async def api_transcribe(request: TranscribeRequest):
     hw_list = [hw.strip() for hw in request.hotwords.split(",") if hw.strip()]
     context_str = ", ".join(hw_list) if hw_list else ""
     audio_input = ensure_data_uri(request.audio_base64)
+    client_id = request.client_id
     
-    print(f"开始 ASR 识别 (非流式)，注入 Context: {context_str}, 语言: {request.language or 'Auto-Detect'}")
+    print(f"[{client_id}] 开始 ASR 识别 (非流式)，注入 Context: {context_str}, 语言: {request.language or 'Auto-Detect'}")
     try:
-        results = asr_model.transcribe(
-            audio=audio_input,
-            context=context_str,
-            language=request.language
-        )
+        if config["backend"] == "transformers":
+            async with asr_lock:
+                results = asr_model.transcribe(
+                    audio=audio_input,
+                    context=context_str,
+                    language=request.language
+                )
+        else:
+            results = asr_model.transcribe(
+                audio=audio_input,
+                context=context_str,
+                language=request.language
+            )
         raw_text = results[0].text
     except Exception as e:
         import traceback
@@ -112,6 +124,7 @@ async def api_transcribe(request: TranscribeRequest):
     
     return {
         "status": "success",
+        "client_id": client_id,
         "raw_text": raw_text,
         "corrected_text": corrected_text,
         "language": results[0].language,
@@ -127,125 +140,164 @@ async def websocket_endpoint(websocket: WebSocket):
     await websocket.accept()
     print(f"WebSocket 连接已建立: {websocket.client}")
     
-    if asr_model is None or config["backend"] != "vllm":
-        await websocket.send_json({"error": "Model not loaded or vLLM backend required for streaming"})
+    if asr_model is None:
+        await websocket.send_json({"error": "Model not loaded"})
         await websocket.close()
         return
 
-    # 初始化流式状态
-    state = asr_model.init_streaming_state(
-        unfixed_chunk_num=2,
-        unfixed_token_num=5,
-        chunk_size_sec=0.8, # 减小 chunk 大小以提高实时响应
-    )
-    
+    # 会话状态变量
+    client_id = "unknown"
     hotwords_str = ""
+    language = "Chinese"
     hw_list = []
-    aec = None # 为每个会话维护一个纠错实例
-    chunk_count = 0
+    aec = None
     start_time = time.perf_counter()
+    chunk_count = 0
+    
+    # 后端特定状态
+    state = None # For vLLM
+    audio_buffer = np.array([], dtype=np.float32) # For Transformers
+    last_proc_len = 0 # For Transformers (to avoid too frequent intermediate)
+
+    async def run_transformers_inference(samples, current_hw_list, current_lang, current_aec):
+        """运行 transformers 推理并返回结果"""
+        # 使用 to_thread 避免阻塞事件循环
+        results = await asyncio.to_thread(
+            asr_model.transcribe,
+            audio=(samples, 16000),
+            context=", ".join(current_hw_list) if current_hw_list else "",
+            language=current_lang
+        )
+        raw = results[0].text
+        corr = current_aec.correct(raw) if current_aec else raw
+        return raw, corr, results[0].language
+
+    async def intermediate_task(samples, current_hw_list, current_lang, current_aec):
+        """中间结果识别任务（带锁）"""
+        if asr_lock.locked():
+            return # 如果模型忙，跳过本次中间结果，保证实时性
+            
+        async with asr_lock:
+            try:
+                raw, corr, lang = await run_transformers_inference(samples, current_hw_list, current_lang, current_aec)
+                await websocket.send_json({
+                    "type": "intermediate",
+                    "client_id": client_id,
+                    "text": corr,
+                    "model_text": raw,
+                    "language": lang
+                })
+            except Exception as e:
+                print(f"[{client_id}] 中间识别失败: {e}")
 
     try:
         while True:
-            # 接收原始消息
             message = await websocket.receive()
             
-            # 显式检查断开连接
             if message["type"] == "websocket.disconnect":
-                print("收到客户端断开信号")
+                print(f"[{client_id}] 客户端断开连接")
                 break
             
             if "text" in message:
-                import json
                 data = json.loads(message["text"])
                 
-                # 处理热词配置
+                # 配置更新
+                if "client_id" in data:
+                    client_id = data["client_id"]
                 if "hotwords" in data:
                     hw_list = [hw.strip() for hw in data["hotwords"].split(",") if hw.strip()]
                     hotwords_str = ", ".join(hw_list)
                     aec = PhoneticAEC(hotwords=hw_list, threshold=0.70)
-                    print(f"流式热词已设置并初始化 AEC: {hotwords_str}")
+                    print(f"[{client_id}] 配置更新: hotwords={hotwords_str}")
+                if "language" in data:
+                    language = data["language"]
+                    print(f"[{client_id}] 配置更新: language={language}")
                 
+                # 初始化 vLLM 状态 (如果需要)
+                if config["backend"] == "vllm" and state is None:
+                    state = asr_model.init_streaming_state(
+                        context=hotwords_str,
+                        language=language,
+                        unfixed_chunk_num=2,
+                        unfixed_token_num=5,
+                        chunk_size_sec=0.8,
+                    )
+                    print(f"[{client_id}] vLLM 状态已初始化")
+
                 # 处理结束信号
-                if data.get("type") == "end":
-                    print("收到结束信号，正在结算最终结果...")
-                    asr_model.finish_streaming_transcribe(state)
-                    final_text = state.text
-                    
-                    # 应用 AEC 最终纠错 (可能比中间态识别更准)
-                    if aec:
-                        corrected_text = aec.correct(final_text)
+                if data.get("type") == "end" or data.get("signal") == "end":
+                    print(f"[{client_id}] 收到结束信号")
+                    if config["backend"] == "vllm":
+                        if state:
+                            asr_model.finish_streaming_transcribe(state)
+                            final_raw = state.text
+                            final_corr = aec.correct(final_raw) if aec else final_raw
+                            final_lang = state.language
+                        else:
+                            final_raw, final_corr, final_lang = "", "", ""
                     else:
-                        aec_final = PhoneticAEC(hotwords=hw_list, threshold=0.70)
-                        corrected_text = aec_final.correct(final_text)
-                    
-                    print(f"最终输出: {final_text} -> 修正: {corrected_text}")
+                        # Transformers: 最终结果不共享锁，确保高优先级
+                        final_raw, final_corr, final_lang = await run_transformers_inference(
+                            audio_buffer, hw_list, language, aec
+                        )
                     
                     await websocket.send_json({
                         "type": "final",
-                        "text": corrected_text,
-                        "model_text": final_text,
-                        "language": state.language
+                        "client_id": client_id,
+                        "text": final_corr,
+                        "model_text": final_raw,
+                        "language": final_lang
                     })
                     continue
 
             if "bytes" in message:
                 audio_bytes = message["bytes"]
-                chunk_count += 1
-                recv_time = time.perf_counter() - start_time
-                
-                # 将 PCM16 转为 float32
                 samples = np.frombuffer(audio_bytes, dtype=np.int16).astype(np.float32) / 32768.0
+                chunk_count += 1
                 
-                # 执行流式推理
-                process_start = time.perf_counter()
-                asr_model.streaming_transcribe(samples, state)
-                process_time = time.perf_counter() - process_start
+                if chunk_count % 50 == 0:
+                    print(f"[{client_id}] 已接收 {chunk_count} 个音频块")
                 
-                raw_text = state.text
-
-                # 核心改进：中间结果也实时进行 AEC 纠错
-                corrected_intermediate = aec.correct(raw_text) if aec else raw_text
-
-                # 基于纠错后的文本进行去重
-                is_changed = corrected_intermediate != getattr(websocket, "last_text", "")
-                if is_changed or process_time > 0.05 or chunk_count % 20 == 0:
-                    print(f"[{recv_time:7.3f}s] Chunk #{chunk_count:04d} | 耗时: {process_time:6.4f}s | 输出: {corrected_intermediate}")
-
-                # 只有修正后的文本变化时才发送给前端
-                if is_changed:
-                    websocket.last_text = corrected_intermediate
-                    await websocket.send_json({
-                        "type": "intermediate",
-                        "text": corrected_intermediate,
-                        "model_text": raw_text,
-                        "language": state.language,
-                        "chunk_id": chunk_count,
-                        "recv_time": recv_time
-                    })
+                if config["backend"] == "vllm":
+                    if state is None: # 兜底初始化
+                        print(f"[{client_id}] 正在执行 vLLM 兜底初始化")
+                        state = asr_model.init_streaming_state(chunk_size_sec=0.8)
+                    
+                    asr_model.streaming_transcribe(samples, state)
+                    raw_text = state.text
+                    corrected = aec.correct(raw_text) if aec else raw_text
+                    
+                    # 降低发送频率限制或增加调试输出
+                    is_changed = corrected != getattr(websocket, "last_text", "")
+                    if is_changed or chunk_count % 20 == 0:
+                        if is_changed:
+                            print(f"[{client_id}] 识别结果更新: {corrected}")
+                        websocket.last_text = corrected
+                        await websocket.send_json({
+                            "type": "intermediate",
+                            "client_id": client_id,
+                            "text": corrected,
+                            "model_text": raw_text,
+                            "language": state.language,
+                            "chunk_id": chunk_count
+                        })
+                else:
+                    # Transformers: 模拟流式
+                    audio_buffer = np.concatenate([audio_buffer, samples])
+                    # 达到一定长度 (0.8s) 且模型空闲时尝试预览
+                    if len(audio_buffer) - last_proc_len > 16000 * 0.8:
+                        last_proc_len = len(audio_buffer)
+                        # 创建背景任务处理中间识别，不阻塞接收循环
+                        asyncio.create_task(intermediate_task(audio_buffer.copy(), hw_list, language, aec))
 
     except WebSocketDisconnect:
-        print("WebSocket 连接断开，正在结束识别...")
-        asr_model.finish_streaming_transcribe(state)
-        final_text = state.text
-        
-        # 最终状态应用 AEC
-        aec = PhoneticAEC(hotwords=hw_list, threshold=0.70)
-        corrected_text = aec.correct(final_text)
-        
-        print(f"最终识别结果: {final_text}")
-        print(f"AEC 修正结果: {corrected_text}")
-        
-        # 尝试发送最后一条消息（可能因为断开无法发送，捕获异常）
-        try:
-            # 实际上 disconnect 后无法再 send，这里只是示意
-            pass
-        except:
-            pass
+        print(f"[{client_id}] WebSocketDisconnect")
     except Exception as e:
-        print(f"流式处理发生错误: {str(e)}")
+        print(f"[{client_id}] 发生异常: {e}")
         import traceback
         traceback.print_exc()
+    finally:
+        print(f"[{client_id}] 会话结束")
 
 @app.get("/", response_class=HTMLResponse)
 async def index():
