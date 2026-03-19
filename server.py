@@ -34,6 +34,39 @@ config = {
 asr_model = None
 asr_lock = asyncio.Lock() # 用于 transformers 模式的并发控制
 
+# 语言映射表：将模型返回的原始名称转换为 ISO 代码
+LANGUAGE_MAP = {
+    "Chinese": "zh-CN",
+    "English": "en-US",
+    "Cantonese": "zh-HK",
+    "Japanese": "ja-JP",
+    "Korean": "ko-KR",
+    "German": "de-DE",
+    "French": "fr-FR",
+    "Spanish": "es-ES",
+    "Portuguese": "pt-PT",
+    "Italian": "it-IT",
+    "Russian": "ru-RU",
+    "Thai": "th-TH",
+    "Vietnamese": "vi-VN",
+    "Arabic": "ar-SA",
+    "Hindi": "hi-IN",
+    "Indonesian": "id-ID",
+    "Turkish": "tr-TR",
+    "Malay": "ms-MY",
+    "Dutch": "nl-NL",
+    "Swedish": "sv-SE",
+}
+
+def format_language(lang_str: str) -> str:
+    """将 ASR 返回的语言字符串格式化为 zh-CN 等格式，支持逗号分隔"""
+    if not lang_str:
+        return "unknown"
+    
+    parts = [p.strip() for p in lang_str.split(",")]
+    formatted_parts = [LANGUAGE_MAP.get(p, p) for p in parts]
+    return ",".join(formatted_parts)
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     global asr_model
@@ -127,7 +160,7 @@ async def api_transcribe(request: TranscribeRequest):
         "client_id": client_id,
         "raw_text": raw_text,
         "corrected_text": corrected_text,
-        "language": results[0].language,
+        "language": format_language(results[0].language),
         "metrics": {
             "asr_time": f"{asr_time:.3f}s",
             "aec_time": f"{aec_time:.4f}s",
@@ -170,7 +203,9 @@ async def websocket_endpoint(websocket: WebSocket):
         )
         raw = results[0].text
         corr = current_aec.correct(raw) if current_aec else raw
-        return raw, corr, results[0].language
+        # 格式化语言
+        formatted_lang = format_language(results[0].language)
+        return raw, corr, formatted_lang
 
     async def intermediate_task(samples, current_hw_list, current_lang, current_aec):
         """中间结果识别任务（带锁）"""
@@ -232,9 +267,9 @@ async def websocket_endpoint(websocket: WebSocket):
                             asr_model.finish_streaming_transcribe(state)
                             final_raw = state.text
                             final_corr = aec.correct(final_raw) if aec else final_raw
-                            final_lang = state.language
+                            final_lang = format_language(state.language)
                         else:
-                            final_raw, final_corr, final_lang = "", "", ""
+                            final_raw, final_corr, final_lang = "", "", "unknown"
                     else:
                         # Transformers: 最终结果不共享锁，确保高优先级
                         final_raw, final_corr, final_lang = await run_transformers_inference(
@@ -278,7 +313,7 @@ async def websocket_endpoint(websocket: WebSocket):
                             "client_id": client_id,
                             "text": corrected,
                             "model_text": raw_text,
-                            "language": state.language,
+                            "language": format_language(state.language),
                             "chunk_id": chunk_count
                         })
                 else:
