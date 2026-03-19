@@ -266,13 +266,16 @@
             const data = JSON.parse(event.data);
             if (data.type === "intermediate") {
                 document.getElementById('streamingText').innerText = data.text;
-                addLog(`OUTPUT: ${data.text}`, 'out');
+                const langText = data.language ? ` [${data.language}]` : '';
+                addLog(`OUTPUT: ${data.text}${langText}`, 'out');
             } else if (data.type === "final") {
                 // 展示最终结算结果
+                const langHtml = data.language ? `<div style="color: #6366f1; font-size: 0.8rem; margin-top: 4px;">[检测到语言]: ${data.language}</div>` : '';
                 document.getElementById('streamingText').innerHTML =
                     `<div style="color: #059669; font-weight: bold;">[最终输出] ${data.text}</div>` +
-                    `<div style="color: #64748b; font-size: 0.9rem; margin-top: 10px;">[模型原始] ${data.model_text}</div>`;
-                addLog(`FINAL: ${data.text}`, 'out');
+                    `<div style="color: #64748b; font-size: 0.9rem; margin-top: 10px;">[模型原始] ${data.model_text}</div>` +
+                    langHtml;
+                addLog(`FINAL: ${data.text}${data.language ? ` (${data.language})` : ''}`, 'out');
 
                 // 停止之后不要立刻关闭，让用户看一眼
                 isStreaming = false;
@@ -355,9 +358,12 @@
             addLog(`ASR 耗时：${result.metrics.asr_time}`, 'out');
             addLog(`AEC 耗时：${result.metrics.aec_time}`, 'out');
 
-            streamingText.innerHTML =
+            const langHtml = result.language ? `<div style="color: #6366f1; font-size: 0.9rem; margin-top: 5px;">[语言检测] ${result.language}</div>` : '';
+
+            resultArea.innerHTML = 
                 `<div style="color: #059669; font-weight: bold;">[最终输出] ${result.corrected_text}</div>` +
                 `<div style="color: #64748b; font-size: 0.9rem; margin-top: 10px;">[模型原始] ${result.raw_text}</div>` +
+                langHtml +
                 `<div style="color: #64748b; font-size: 0.9rem; margin-top: 10px;">总耗时：${result.metrics.total_time}</div>`;
 
         } catch (err) {

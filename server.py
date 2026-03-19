@@ -22,6 +22,7 @@ from contextlib import asynccontextmanager
 class TranscribeRequest(BaseModel):
     audio_base64: str  # Base64 编码的音频数据 (包含 data URI scheme)
     hotwords: str      # 以逗号分隔的热词
+    language: Optional[str] = "Chinese" # 默认中文，设为 None 则自动检测
 
 # 全局配置和模型
 config = {
@@ -89,12 +90,12 @@ async def api_transcribe(request: TranscribeRequest):
     context_str = ", ".join(hw_list) if hw_list else ""
     audio_input = ensure_data_uri(request.audio_base64)
     
-    print(f"开始 ASR 识别 (非流式)，注入 Context: {context_str}")
+    print(f"开始 ASR 识别 (非流式)，注入 Context: {context_str}, 语言: {request.language or 'Auto-Detect'}")
     try:
         results = asr_model.transcribe(
             audio=audio_input,
             context=context_str,
-            language="Chinese"
+            language=request.language
         )
         raw_text = results[0].text
     except Exception as e:
@@ -113,6 +114,7 @@ async def api_transcribe(request: TranscribeRequest):
         "status": "success",
         "raw_text": raw_text,
         "corrected_text": corrected_text,
+        "language": results[0].language,
         "metrics": {
             "asr_time": f"{asr_time:.3f}s",
             "aec_time": f"{aec_time:.4f}s",
@@ -182,7 +184,8 @@ async def websocket_endpoint(websocket: WebSocket):
                     await websocket.send_json({
                         "type": "final",
                         "text": corrected_text,
-                        "model_text": final_text
+                        "model_text": final_text,
+                        "language": state.language
                     })
                     continue
 
@@ -216,6 +219,7 @@ async def websocket_endpoint(websocket: WebSocket):
                         "type": "intermediate",
                         "text": corrected_intermediate,
                         "model_text": raw_text,
+                        "language": state.language,
                         "chunk_id": chunk_count,
                         "recv_time": recv_time
                     })
